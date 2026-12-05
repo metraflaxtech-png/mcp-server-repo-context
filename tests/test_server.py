@@ -1,0 +1,87 @@
+import io
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from repo_context.server import TOOLS, handle, serve
+
+
+@pytest.fixture()
+def root(tmp_path: Path) -> Path:
+    (tmp_path / "README.md").write_text("# Demo\n")
+    (tmp_path / "app.py").write_text("line1\nline2\nline3\n")
+    return tmp_path
+
+
+def rpc(root, method, params=None, msg_id=1):
+    return handle(root, {"jsonrpc": "2.0", "id": msg_id, "method": method, "params": params or {}})
+
+
+def test_initialize_negotiates_version(root):
+    r = rpc(root, "initialize", {"protocolVersion": "2024-11-05"})
+    assert r["result"]["protocolVersion"] == "2024-11-05"
+    assert r["result"]["serverInfo"]["name"] == "mcp-server-repo-context"
+    r = rpc(root, "initialize", {"protocolVersion": "1999-01-01"})
+    assert r["result"]["protocolVersion"] == "2025-06-18"
+
+
+def test_notification_gets_no_reply(root):
+    assert handle(root, {"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
+
+
+def test_tools_list_has_valid_schemas(root):
+    tools = rpc(root, "tools/list")["result"]["tools"]
+    assert {t["name"] for t in tools} == {"repo_tree", "pack_repo", "read_file", "search_code", "estimate_tokens"}
+    for t in TOOLS:
+        assert t["description"] and t["inputSchema"]["type"] == "object"
+
+
+def test_read_file_line_range(root):
+    r = rpc(root, "tools/call", {"name": "read_file", "arguments": {"path": "app.py", "start_line": 2, "end_line": 3}})
+    assert r["result"]["content"][0]["text"] == "2: line2\n3: line3"
+
+
+def test_path_escape_is_a_tool_error_not_a_crash(root):
+    r = rpc(root, "tools/call", {"name": "read_file", "arguments": {"path": "../../etc/passwd"}})
+    assert r["result"]["isError"] is True
+
+
+def test_missing_argument_and_unknown_tool(root):
+    r = rpc(root, "tools/call", {"name": "read_file", "arguments": {}})
+    assert r["result"]["isError"] is True
+    assert rpc(root, "tools/call", {"name": "nope"})["error"]["code"] == -32602
+    assert rpc(root, "bogus/method")["error"]["code"] == -32601
+
+
+def test_pack_and_search_and_estimate(root):
+    pack = rpc(root, "tools/call", {"name": "pack_repo", "arguments": {"budget_tokens": 5000}})["result"]["content"][0]["text"]
+    assert "## File: README.md" in pack and "tokens" in pack
+    assert "app.py:2: line2" in rpc(root, "tools/call", {"name": "search_code", "arguments": {"query": "line2"}})["result"]["content"][0]["text"]
+    assert "files" in rpc(root, "tools/call", {"name": "estimate_tokens", "arguments": {}})["result"]["content"][0]["text"]
+
+
+def test_serve_handles_garbage_and_blank_lines(root):
+    stdin = io.StringIO('\nnot json\n{"jsonrpc":"2.0","id":7,"method":"ping"}\n')
+    stdout = io.StringIO()
+    serve(root, stdin, stdout)
+    lines = [json.loads(x) for x in stdout.getvalue().splitlines()]
+    assert lines[0]["error"]["code"] == -32700
+    assert lines[1] == {"jsonrpc": "2.0", "id": 7, "result": {}}
+
+
+def test_real_subprocess_stdio_roundtrip(root):
+    msgs = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "repo_tree", "arguments": {}}},
+    ]
+    proc = subprocess.run(
+        [sys.executable, "-m", "repo_context", "serve", "--root", str(root)],
+        input="\n".join(json.dumps(m) for m in msgs) + "\n", capture_output=True, text=True, timeout=30,
+    )
+    out = [json.loads(x) for x in proc.stdout.splitlines()]
+    assert [o["id"] for o in out] == [1, 2]
+    assert "app.py" in out[1]["result"]["content"][0]["text"]

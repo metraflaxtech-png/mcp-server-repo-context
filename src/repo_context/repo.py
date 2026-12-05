@@ -1,0 +1,222 @@
+"""Repository scanning helpers: file walking, ignore rules, token estimates, packing.
+
+Everything here is pure standard library and confined to a single root directory.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import os
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DEFAULT_IGNORE_DIRS = {
+    ".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv", ".tox",
+    ".mypy_cache", ".pytest_cache", ".ruff_cache", "dist", "build", "target",
+    ".next", ".cache", ".idea", ".vscode", "coverage",
+}
+DEFAULT_IGNORE_FILES = {".DS_Store", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "Cargo.lock", "uv.lock"}
+MAX_FILE_BYTES = 256 * 1024
+# Higher number = packed earlier when a budget forces choices.
+PRIORITY_NAMES = {
+    "readme.md": 100, "agents.md": 100, "claude.md": 100, "pyproject.toml": 80,
+    "package.json": 80, "cargo.toml": 80, "go.mod": 80, "makefile": 60, "dockerfile": 60,
+}
+
+
+class RepoError(Exception):
+    """Raised for expected, user-facing problems (bad path, escape attempt)."""
+
+
+def estimate_tokens(text: str) -> int:
+    """Cheap, dependency-free token estimate (about 4 characters per token, never below word count / 1.3)."""
+    if not text:
+        return 0
+    by_chars = (len(text) + 3) // 4
+    by_words = int(len(text.split()) / 1.3)
+    return max(by_chars, by_words)
+
+
+def resolve_inside(root: Path, rel: str) -> Path:
+    """Resolve ``rel`` under ``root`` and refuse anything that escapes it (including via symlinks)."""
+    root = root.resolve()
+    target = (root / rel).resolve()
+    if target != root and root not in target.parents:
+        raise RepoError(f"path escapes the repository root: {rel!r}")
+    return target
+
+
+def _load_gitignore(root: Path) -> list[str]:
+    path = root / ".gitignore"
+    if not path.is_file():
+        return []
+    patterns = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and not line.startswith("!"):
+            patterns.append(line)
+    return patterns
+
+
+def _matches_gitignore(rel: str, is_dir: bool, patterns: list[str]) -> bool:
+    """Small subset of gitignore: names, globs, trailing-slash dir rules, and anchored paths."""
+    name = rel.rsplit("/", 1)[-1]
+    for pat in patterns:
+        dir_only = pat.endswith("/")
+        pat = pat.rstrip("/")
+        if dir_only and not is_dir:
+            continue
+        anchored = pat.startswith("/") or "/" in pat
+        pat = pat.lstrip("/")
+        if anchored:
+            if fnmatch.fnmatch(rel, pat):
+                return True
+        elif fnmatch.fnmatch(name, pat):
+            return True
+    return False
+
+
+def matches_any(rel: str, globs: list[str] | None) -> bool:
+    if not globs:
+        return False
+    name = rel.rsplit("/", 1)[-1]
+    return any(fnmatch.fnmatch(rel, g) or fnmatch.fnmatch(name, g) for g in globs)
+
+
+def is_binary(path: Path) -> bool:
+    try:
+        with path.open("rb") as handle:
+            return b"\0" in handle.read(2048)
+    except OSError:
+        return True
+
+
+def iter_files(root: Path, include: list[str] | None = None, exclude: list[str] | None = None, subpath: str = ""):
+    """Yield repo-relative POSIX paths of text files, sorted, honoring .gitignore and default ignores."""
+    root = root.resolve()
+    start = resolve_inside(root, subpath) if subpath else root
+    if not start.exists():
+        raise RepoError(f"path does not exist: {subpath!r}")
+    patterns = _load_gitignore(root)
+    results: list[str] = []
+    if start.is_file():
+        walker = [(start.parent, [], [start.name])]
+    else:
+        walker = os.walk(start, followlinks=False)
+    for dirpath, dirnames, filenames in walker:
+        base = Path(dirpath)
+        rel_base = base.relative_to(root).as_posix() if base != root else ""
+        dirnames[:] = sorted(
+            d for d in dirnames
+            if d not in DEFAULT_IGNORE_DIRS
+            and not _matches_gitignore(f"{rel_base}/{d}".lstrip("/"), True, patterns)
+        )
+        for fname in sorted(filenames):
+            rel = f"{rel_base}/{fname}".lstrip("/")
+            full = base / fname
+            if fname in DEFAULT_IGNORE_FILES or full.is_symlink():
+                continue
+            if _matches_gitignore(rel, False, patterns) or matches_any(rel, exclude):
+                continue
+            if include and not matches_any(rel, include):
+                continue
+            try:
+                if full.stat().st_size > MAX_FILE_BYTES:
+                    continue
+            except OSError:
+                continue
+            if is_binary(full):
+                continue
+            results.append(rel)
+    return sorted(results)
+
+
+def render_tree(paths: list[str]) -> str:
+    """Render repo-relative paths as an indented directory tree."""
+    tree: dict = {}
+    for p in paths:
+        node = tree
+        for part in p.split("/"):
+            node = node.setdefault(part, {})
+    lines: list[str] = []
+
+    def walk(node: dict, prefix: str) -> None:
+        items = sorted(node.items(), key=lambda kv: (not kv[1], kv[0]))
+        for i, (name, child) in enumerate(items):
+            last = i == len(items) - 1
+            lines.append(f"{prefix}{'└── ' if last else '├── '}{name}{'/' if child else ''}")
+            if child:
+                walk(child, prefix + ("    " if last else "│   "))
+
+    walk(tree, "")
+    return "\n".join(lines)
+
+
+def read_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def priority(rel: str) -> tuple[int, int, str]:
+    name = rel.rsplit("/", 1)[-1].lower()
+    base = PRIORITY_NAMES.get(name, 0)
+    depth = rel.count("/")
+    if rel.startswith(("tests/", "test/")) or "/tests/" in rel:
+        base -= 20
+    return (-base, depth, rel)
+
+
+@dataclass
+class PackResult:
+    text: str
+    tokens: int
+    included: list[str] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
+
+
+def pack(root: Path, budget: int = 8000, include=None, exclude=None, subpath: str = "") -> PackResult:
+    """Pack the repo tree and as many files as fit in ``budget`` estimated tokens.
+
+    Files are ordered by importance (README/manifests first, shallow before deep, tests last).
+    Files that do not fit are skipped whole and listed, never silently truncated.
+    """
+    root = root.resolve()
+    paths = iter_files(root, include, exclude, subpath)
+    header = f"# Repository: {root.name}\n\n## Tree\n\n```\n{render_tree(paths)}\n```\n"
+    used = estimate_tokens(header)
+    sections: list[str] = []
+    included: list[str] = []
+    skipped: list[str] = []
+    for rel in sorted(paths, key=priority):
+        content = read_text(root / rel)
+        block = f"\n## File: {rel}\n\n```\n{content.rstrip()}\n```\n"
+        cost = estimate_tokens(block)
+        if used + cost <= budget:
+            sections.append(block)
+            included.append(rel)
+            used += cost
+        else:
+            skipped.append(rel)
+    footer = ""
+    if skipped:
+        footer = f"\n## Not included (over budget): {len(skipped)} files\n\n" + "\n".join(f"- {s}" for s in skipped[:50]) + "\n"
+        used += estimate_tokens(footer)
+    text = header + "".join(sections) + footer
+    return PackResult(text=text, tokens=used, included=included, skipped=skipped)
+
+
+def search(root: Path, query: str, regex: bool = False, include=None, exclude=None, max_results: int = 50) -> list[dict]:
+    """Case-insensitive text (or regex) search returning ``{path, line, text}`` matches."""
+    root = root.resolve()
+    try:
+        pattern = re.compile(query if regex else re.escape(query), re.IGNORECASE)
+    except re.error as exc:
+        raise RepoError(f"invalid regex: {exc}") from exc
+    hits: list[dict] = []
+    for rel in iter_files(root, include, exclude):
+        for lineno, line in enumerate(read_text(root / rel).splitlines(), 1):
+            if pattern.search(line):
+                hits.append({"path": rel, "line": lineno, "text": line.strip()[:200]})
+                if len(hits) >= max_results:
+                    return hits
+    return hits
