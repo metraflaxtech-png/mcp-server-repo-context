@@ -1,4 +1,6 @@
 from pathlib import Path
+import sys
+import types
 
 import pytest
 
@@ -59,6 +61,27 @@ def test_estimate_tokens_monotonic():
     assert estimate_tokens("") == 0
     assert estimate_tokens("a" * 400) >= 100
     assert estimate_tokens("word " * 100) > estimate_tokens("word " * 10)
+
+
+def test_estimate_tokens_uses_tiktoken_when_available(monkeypatch):
+    calls = []
+
+    class FakeEncoding:
+        def encode(self, text: str) -> list[int]:
+            calls.append(text)
+            return [1, 2, 3, 4, 5]
+
+    fake_tiktoken = types.SimpleNamespace(
+        get_encoding=lambda name: FakeEncoding() if name == "cl100k_base" else None
+    )
+    monkeypatch.setitem(sys.modules, "tiktoken", fake_tiktoken)
+    assert estimate_tokens("hello world") == 5
+    assert calls == ["hello world"]
+
+
+def test_estimate_tokens_falls_back_when_tiktoken_missing(monkeypatch):
+    monkeypatch.setitem(sys.modules, "tiktoken", None)
+    assert estimate_tokens("a" * 40) == 10
 
 
 def test_pack_prioritizes_readme_and_respects_budget(repo):

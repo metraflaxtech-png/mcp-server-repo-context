@@ -105,7 +105,7 @@ The [Model Context Protocol](https://modelcontextprotocol.io) is an open standar
 Add an entry under `mcpServers` in `.cursor/mcp.json`, as shown in the quick start.
 
 **How are tokens counted?**
-With a fast, dependency-free estimate (roughly 4 characters per token). It is an estimate, not your model's exact tokenizer, so leave some headroom.
+By default, with a fast, dependency-free estimate (roughly 4 characters per token). For exact token counts using `cl100k_base`, install the optional extra: `pip install mcp-server-repo-context[tiktoken]`.
 
 **Is it safe to point at a private repo?**
 It is read-only, runs locally over stdio, makes no network calls, and rejects any path that escapes the root (including via symlinks). It does not read files over 256 KB or binary files. Still, whatever the agent reads goes to your model provider, so scope `--root` and `exclude` globs accordingly.

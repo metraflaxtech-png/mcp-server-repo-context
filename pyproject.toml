@@ -29,6 +29,7 @@ Issues = "https://github.com/metraflaxtech-png/mcp-server-repo-context/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0"]
+tiktoken = ["tiktoken>=0.5"]
 
 [project.scripts]
 mcp-server-repo-context = "repo_context.cli:main"

@@ -30,9 +30,16 @@ class RepoError(Exception):
 
 
 def estimate_tokens(text: str) -> int:
-    """Cheap, dependency-free token estimate (about 4 characters per token, never below word count / 1.3)."""
+    """Count tokens using ``tiktoken`` (``cl100k_base``) when installed, or fall back to a ~4 chars/token heuristic."""
     if not text:
         return 0
+    try:
+        import tiktoken
+
+        enc = tiktoken.get_encoding("cl100k_base")
+        return len(enc.encode(text))
+    except Exception:
+        pass
     by_chars = (len(text) + 3) // 4
     by_words = int(len(text.split()) / 1.3)
     return max(by_chars, by_words)
