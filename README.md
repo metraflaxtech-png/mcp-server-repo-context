@@ -125,6 +125,12 @@ python3 -m pytest
 
 CI runs the tests on Python 3.10–3.13 plus a real stdio smoke test. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [good first issues](https://github.com/metraflaxtech-png/mcp-server-repo-context/labels/good%20first%20issue). Questions or ideas? Open a [discussion](https://github.com/metraflaxtech-png/mcp-server-repo-context/discussions). Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
+## Contributors
+
+Thanks to everyone who has contributed:
+
+- [@s1reyash](https://github.com/s1reyash) — optional `tiktoken` tokenizer for exact token counts
+
 ## License
 
 [MIT](LICENSE) © 2026 Sangram More
