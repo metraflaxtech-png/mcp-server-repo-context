@@ -130,7 +130,7 @@ CI runs the tests on Python 3.10–3.13 plus a real stdio smoke test. See [CONTR
 
 Thanks to everyone who has contributed:
 
-- [@s1reyash](https://github.com/s1reyash) — optional `tiktoken` tokenizer for exact token counts
+- [@s1reyash](https://github.com/s1reyash) — optional `tiktoken` tokenizer for exact token counts, and `pack --format json`
 
 ## License
 
