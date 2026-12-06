@@ -29,17 +29,17 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "pack_repo",
         "description": "Pack the repo tree plus the most important files into one markdown document that fits a token budget. Skipped files are listed, never truncated silently.",
-        "inputSchema": {"type": "object", "properties": {"budget_tokens": {"type": "integer", "minimum": 500, "description": "Max estimated tokens (default 8000)"}, "path": {"type": "string"}, **_COMMON}},
+        "inputSchema": {"type": "object", "properties": {"budget_tokens": {"type": "integer", "minimum": 500, "description": "Max estimated tokens (default 8000)"}, "path": {"type": "string", "description": "Sub-directory to pack, default repo root"}, **_COMMON}},
     },
     {
         "name": "read_file",
         "description": "Read one text file by repo-relative path, optionally a line range.",
-        "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}, "start_line": {"type": "integer", "minimum": 1}, "end_line": {"type": "integer", "minimum": 1}}, "required": ["path"]},
+        "inputSchema": {"type": "object", "properties": {"path": {"type": "string", "description": "Repo-relative file path"}, "start_line": {"type": "integer", "minimum": 1, "description": "First line to return (1-based)"}, "end_line": {"type": "integer", "minimum": 1, "description": "Last line to return (inclusive)"}}, "required": ["path"]},
     },
     {
         "name": "search_code",
         "description": "Search the repository for a text or regex query; returns path, line number, and the matching line.",
-        "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "regex": {"type": "boolean"}, "max_results": {"type": "integer", "minimum": 1, "maximum": 200}, **_COMMON}, "required": ["query"]},
+        "inputSchema": {"type": "object", "properties": {"query": {"type": "string", "description": "Text to find (case-insensitive)"}, "regex": {"type": "boolean", "description": "Treat query as a regular expression"}, "max_results": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum matches to return (default 50)"}, **_COMMON}, "required": ["query"]},
     },
     {
         "name": "estimate_tokens",
