@@ -44,6 +44,7 @@ No MCP client handy? Use the same engine from the terminal:
 
 ```bash
 mcp-server-repo-context pack --budget 8000 > context.md   # paste into any LLM
+mcp-server-repo-context pack --budget 8000 --format json > context.json
 ```
 
 ## Tools

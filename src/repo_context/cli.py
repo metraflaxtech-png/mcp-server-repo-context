@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -22,6 +23,7 @@ def build_parser() -> argparse.ArgumentParser:
     pack_p.add_argument("--budget", type=int, default=8000, help="Estimated token budget")
     pack_p.add_argument("--include", action="append", default=None, help="Glob to include (repeatable)")
     pack_p.add_argument("--exclude", action="append", default=None, help="Glob to exclude (repeatable)")
+    pack_p.add_argument("--format", choices=["markdown", "json"], default="markdown", help="Output format (default: markdown)")
     return parser
 
 
@@ -38,8 +40,17 @@ def main(argv: list[str] | None = None) -> int:
         except RepoError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
-        sys.stdout.write(result.text)
-        print(f"\n<!-- ~{result.tokens} tokens, {len(result.included)} files included, {len(result.skipped)} skipped -->", file=sys.stderr)
+        if args.format == "json":
+            payload = {
+                "tokens": result.tokens,
+                "included": result.included,
+                "skipped": result.skipped,
+                "text": result.text,
+            }
+            print(json.dumps(payload, indent=2))
+        else:
+            sys.stdout.write(result.text)
+            print(f"\n<!-- ~{result.tokens} tokens, {len(result.included)} files included, {len(result.skipped)} skipped -->", file=sys.stderr)
         return 0
     serve(root)
     return 0
