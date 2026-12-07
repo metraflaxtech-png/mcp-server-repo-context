@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, IO
 
 from . import __version__
-from .repo import RepoError, estimate_tokens, iter_files, pack, read_text, render_tree, resolve_inside, search
+from .repo import RepoError, changed_files, estimate_tokens, iter_files, pack, read_text, render_tree, resolve_inside, search
 
 SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 
@@ -45,6 +45,11 @@ TOOLS: list[dict[str, Any]] = [
         "name": "estimate_tokens",
         "description": "Estimate how many LLM tokens a file or directory would cost before you load it.",
         "inputSchema": {"type": "object", "properties": {"path": {"type": "string", "description": "File or directory, default repo root"}, **_COMMON}},
+    },
+    {
+        "name": "changed_files",
+        "description": "List files changed on the current branch compared to a base ref (default origin/main, or HEAD~1 if that is missing), plus uncommitted and untracked files. Use this before pack_repo when you only need the current work.",
+        "inputSchema": {"type": "object", "properties": {"base": {"type": "string", "description": "Git ref to compare against (default: origin/main, falling back to HEAD~1)"}}},
     },
 ]
 
@@ -87,6 +92,12 @@ def call_tool(root: Path, name: str, args: dict[str, Any]) -> dict[str, Any]:
             paths = iter_files(root, args.get("include"), args.get("exclude"), sub)
             total = sum(estimate_tokens(read_text(root / p)) for p in paths)
             return _text(f"{sub or '.'}: ~{total} tokens across {len(paths)} files")
+        if name == "changed_files":
+            base = args.get("base")
+            paths = changed_files(root, None if base in (None, "") else str(base))
+            if not paths:
+                return _text("(no changed files)")
+            return _text("\n".join(paths))
     except KeyError as exc:
         return _text(f"missing required argument: {exc.args[0]}", True)
     except (RepoError, ValueError, OSError) as exc:
