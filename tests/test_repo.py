@@ -101,3 +101,19 @@ def test_search_text_and_regex(repo):
     assert search(repo, "nothing-here") == []
     with pytest.raises(RepoError):
         search(repo, "(", regex=True)
+
+
+def test_gitignore_negation_reincludes_matching_path(repo):
+    (repo / "keep.log").write_text("keep me")
+    (repo / ".gitignore").write_text("*.log\n!keep.log\n")
+    files = iter_files(repo)
+    assert "keep.log" in files
+    assert "secret.log" not in files
+
+
+def test_gitignore_negation_that_does_not_match_leaves_ignore_in_place(repo):
+    (repo / "keep.log").write_text("still ignored")
+    (repo / ".gitignore").write_text("*.log\n!keep.txt\n")
+    files = iter_files(repo)
+    assert "keep.log" not in files
+    assert "secret.log" not in files

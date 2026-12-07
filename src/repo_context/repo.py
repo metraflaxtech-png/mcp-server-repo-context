@@ -54,34 +54,46 @@ def resolve_inside(root: Path, rel: str) -> Path:
     return target
 
 
-def _load_gitignore(root: Path) -> list[str]:
+def _load_gitignore(root: Path) -> list[tuple[bool, str]]:
+    """Return ``(negated, pattern)`` entries from ``.gitignore``, in file order."""
     path = root / ".gitignore"
     if not path.is_file():
         return []
-    patterns = []
+    patterns: list[tuple[bool, str]] = []
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         line = line.strip()
-        if line and not line.startswith("#") and not line.startswith("!"):
-            patterns.append(line)
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("!"):
+            body = line[1:]
+            if body:
+                patterns.append((True, body))
+        else:
+            patterns.append((False, line))
     return patterns
 
 
-def _matches_gitignore(rel: str, is_dir: bool, patterns: list[str]) -> bool:
+def _pattern_matches(rel: str, is_dir: bool, pat: str) -> bool:
     """Small subset of gitignore: names, globs, trailing-slash dir rules, and anchored paths."""
+    dir_only = pat.endswith("/")
+    pat = pat.rstrip("/")
+    if dir_only and not is_dir:
+        return False
+    anchored = pat.startswith("/") or "/" in pat
+    pat = pat.lstrip("/")
     name = rel.rsplit("/", 1)[-1]
-    for pat in patterns:
-        dir_only = pat.endswith("/")
-        pat = pat.rstrip("/")
-        if dir_only and not is_dir:
-            continue
-        anchored = pat.startswith("/") or "/" in pat
-        pat = pat.lstrip("/")
-        if anchored:
-            if fnmatch.fnmatch(rel, pat):
-                return True
-        elif fnmatch.fnmatch(name, pat):
-            return True
-    return False
+    if anchored:
+        return fnmatch.fnmatch(rel, pat)
+    return fnmatch.fnmatch(name, pat)
+
+
+def _matches_gitignore(rel: str, is_dir: bool, patterns: list[tuple[bool, str]]) -> bool:
+    """Apply patterns in order: a later ``!pattern`` un-ignores a matching path."""
+    ignored = False
+    for negated, pat in patterns:
+        if _pattern_matches(rel, is_dir, pat):
+            ignored = not negated
+    return ignored
 
 
 def matches_any(rel: str, globs: list[str] | None) -> bool:

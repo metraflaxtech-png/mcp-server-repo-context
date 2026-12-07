@@ -115,7 +115,7 @@ It is read-only, runs locally over stdio, makes no network calls, and rejects an
 Any client that speaks MCP over stdio should work. It implements `initialize`, `ping`, `tools/list`, and `tools/call` (protocol versions 2025-06-18, 2025-03-26, 2024-11-05).
 
 **Does it respect .gitignore?**
-Yes, for common patterns: names, globs, trailing-slash directories, and anchored paths. Negation (`!pattern`) is not supported yet; see the open issues.
+Yes, for common patterns: names, globs, trailing-slash directories, anchored paths, and negation (`!pattern`) applied in file order.
 
 ## Development
 
