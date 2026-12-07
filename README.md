@@ -43,7 +43,7 @@ claude mcp add repo-context -- mcp-server-repo-context serve --root .
 No MCP client handy? Use the same engine from the terminal:
 
 ```bash
-mcp-server-repo-context pack --budget 8000 > context.md   # paste into any LLM
+mcp-server-repo-context pack --budget 8000 --pin src/app.py > context.md   # paste into any LLM; --pin is optional
 mcp-server-repo-context pack --budget 8000 --format json > context.json
 ```
 
@@ -52,7 +52,7 @@ mcp-server-repo-context pack --budget 8000 --format json > context.json
 | Tool | What it does |
 | --- | --- |
 | `repo_tree` | Directory tree, respecting `.gitignore` and skipping `node_modules`, `.git`, build output, lockfiles, binaries |
-| `pack_repo` | Tree plus the most important files in one markdown document that fits `budget_tokens`. README and manifests first, tests last. Files that do not fit are listed, never silently truncated |
+| `pack_repo` | Tree plus the most important files in one markdown document that fits `budget_tokens`. README and manifests first, tests last. Optional `pin` paths are packed first, in the order given; missing pins are listed in a note. Files that do not fit are listed, never silently truncated |
 | `read_file` | One file by repo-relative path, optional line range, with line numbers |
 | `search_code` | Case-insensitive text or regex search returning `path:line: text` |
 | `estimate_tokens` | Estimated token cost of a file or directory before you load it |
