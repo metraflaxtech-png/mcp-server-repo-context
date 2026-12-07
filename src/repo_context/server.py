@@ -28,8 +28,8 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "pack_repo",
-        "description": "Pack the repo tree plus the most important files into one markdown document that fits a token budget. Skipped files are listed, never truncated silently.",
-        "inputSchema": {"type": "object", "properties": {"budget_tokens": {"type": "integer", "minimum": 500, "description": "Max estimated tokens (default 8000)"}, "path": {"type": "string", "description": "Sub-directory to pack, default repo root"}, **_COMMON}},
+        "description": "Pack the repo tree plus the most important files into one markdown document that fits a token budget. Skipped files are listed, never truncated silently. Optional pin paths are packed first, in the order given.",
+        "inputSchema": {"type": "object", "properties": {"budget_tokens": {"type": "integer", "minimum": 500, "description": "Max estimated tokens (default 8000)"}, "path": {"type": "string", "description": "Sub-directory to pack, default repo root"}, "pin": {"type": "array", "items": {"type": "string"}, "description": "Repo-relative files to pack first, in this order"}, **_COMMON}},
     },
     {
         "name": "read_file",
@@ -60,7 +60,7 @@ def call_tool(root: Path, name: str, args: dict[str, Any]) -> dict[str, Any]:
             paths = iter_files(root, args.get("include"), args.get("exclude"), args.get("path", ""))
             return _text(render_tree(paths) or "(no files)")
         if name == "pack_repo":
-            result = pack(root, int(args.get("budget_tokens", 8000)), args.get("include"), args.get("exclude"), args.get("path", ""))
+            result = pack(root, int(args.get("budget_tokens", 8000)), args.get("include"), args.get("exclude"), args.get("path", ""), args.get("pin"))
             note = f"<!-- ~{result.tokens} tokens, {len(result.included)} files included, {len(result.skipped)} skipped -->\n"
             return _text(note + result.text)
         if name == "read_file":

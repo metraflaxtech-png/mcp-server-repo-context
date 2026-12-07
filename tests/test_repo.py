@@ -117,3 +117,19 @@ def test_gitignore_negation_that_does_not_match_leaves_ignore_in_place(repo):
     files = iter_files(repo)
     assert "keep.log" not in files
     assert "secret.log" not in files
+
+
+def test_pack_pin_orders_files_and_reports_missing(repo):
+    result = pack(repo, budget=10_000, pin=["src/app.py", "no-such.py", "src/app.py"])
+    assert result.included[0] == "src/app.py"
+    assert result.included[1] == "README.md"
+    assert "missing pin: no-such.py" in result.text
+    assert "## Notes" in result.text
+
+
+def test_pack_pin_exceeding_budget_is_skipped_and_noted(repo):
+    (repo / "huge.txt").write_text("word " * 4000)
+    result = pack(repo, budget=80, pin=["huge.txt"])
+    assert "huge.txt" not in result.included
+    assert "huge.txt" in result.skipped
+    assert "pin exceeded budget: huge.txt" in result.text

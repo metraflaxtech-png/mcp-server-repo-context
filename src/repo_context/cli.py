@@ -24,6 +24,7 @@ def build_parser() -> argparse.ArgumentParser:
     pack_p.add_argument("--include", action="append", default=None, help="Glob to include (repeatable)")
     pack_p.add_argument("--exclude", action="append", default=None, help="Glob to exclude (repeatable)")
     pack_p.add_argument("--format", choices=["markdown", "json"], default="markdown", help="Output format (default: markdown)")
+    pack_p.add_argument("--pin", action="append", default=None, help="Repo-relative file to pack first (repeatable)")
     return parser
 
 
@@ -36,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if command == "pack":
         try:
-            result = pack(root, args.budget, args.include, args.exclude)
+            result = pack(root, args.budget, args.include, args.exclude, pin=args.pin)
         except RepoError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2

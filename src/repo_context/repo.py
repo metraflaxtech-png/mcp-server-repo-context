@@ -193,20 +193,35 @@ class PackResult:
     skipped: list[str] = field(default_factory=list)
 
 
-def pack(root: Path, budget: int = 8000, include=None, exclude=None, subpath: str = "") -> PackResult:
+def pack(root: Path, budget: int = 8000, include=None, exclude=None, subpath: str = "", pin=None) -> PackResult:
     """Pack the repo tree and as many files as fit in ``budget`` estimated tokens.
 
     Files are ordered by importance (README/manifests first, shallow before deep, tests last).
+    Optional *pin* paths are packed first, in the given order, when they exist.
     Files that do not fit are skipped whole and listed, never silently truncated.
     """
     root = root.resolve()
     paths = iter_files(root, include, exclude, subpath)
+    path_set = set(paths)
+    notes: list[str] = []
+    pinned: list[str] = []
+    seen_pins: set[str] = set()
+    for raw in pin or []:
+        rel = str(raw).replace("\\", "/").lstrip("./")
+        if not rel or rel in seen_pins:
+            continue
+        seen_pins.add(rel)
+        if rel in path_set:
+            pinned.append(rel)
+        else:
+            notes.append(f"missing pin: {rel}")
+    rest = [p for p in sorted(paths, key=priority) if p not in seen_pins]
     header = f"# Repository: {root.name}\n\n## Tree\n\n```\n{render_tree(paths)}\n```\n"
     used = estimate_tokens(header)
     sections: list[str] = []
     included: list[str] = []
     skipped: list[str] = []
-    for rel in sorted(paths, key=priority):
+    for rel in pinned + rest:
         content = read_text(root / rel)
         block = f"\n## File: {rel}\n\n```\n{content.rstrip()}\n```\n"
         cost = estimate_tokens(block)
@@ -216,9 +231,19 @@ def pack(root: Path, budget: int = 8000, include=None, exclude=None, subpath: st
             used += cost
         else:
             skipped.append(rel)
-    footer = ""
+            if rel in seen_pins:
+                notes.append(f"pin exceeded budget: {rel}")
+    footer_parts: list[str] = []
+    if notes:
+        footer_parts.append("\n## Notes\n\n" + "\n".join(f"- {n}" for n in notes) + "\n")
     if skipped:
-        footer = f"\n## Not included (over budget): {len(skipped)} files\n\n" + "\n".join(f"- {s}" for s in skipped[:50]) + "\n"
+        footer_parts.append(
+            f"\n## Not included (over budget): {len(skipped)} files\n\n"
+            + "\n".join(f"- {s}" for s in skipped[:50])
+            + "\n"
+        )
+    footer = "".join(footer_parts)
+    if footer:
         used += estimate_tokens(footer)
     text = header + "".join(sections) + footer
     return PackResult(text=text, tokens=used, included=included, skipped=skipped)
