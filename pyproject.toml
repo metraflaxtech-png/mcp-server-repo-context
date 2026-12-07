@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mcp-server-repo-context"
-version = "0.2.0"
+version = "0.3.0"
 description = "MCP server (Model Context Protocol) that gives Claude Code, Cursor and other AI coding agents token-budgeted repository context. Zero dependencies."
 readme = "README.md"
 license = "MIT"
