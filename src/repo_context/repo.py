@@ -8,6 +8,7 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -239,3 +240,81 @@ def search(root: Path, query: str, regex: bool = False, include=None, exclude=No
                 if len(hits) >= max_results:
                     return hits
     return hits
+
+
+
+GIT_TIMEOUT_SECONDS = 20
+
+
+def _git(root: Path, args: list[str], timeout: int = GIT_TIMEOUT_SECONDS) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+
+
+def _is_git_repo(root: Path) -> bool:
+    try:
+        result = _git(root, ["rev-parse", "--is-inside-work-tree"])
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0 and result.stdout.strip() == "true"
+
+
+def _ref_exists(root: Path, ref: str) -> bool:
+    result = _git(root, ["rev-parse", "--verify", "--quiet", ref])
+    return result.returncode == 0
+
+
+def _resolve_changed_base(root: Path, base: str | None) -> str:
+    if base:
+        return base
+    if _ref_exists(root, "origin/main"):
+        return "origin/main"
+    return "HEAD~1"
+
+
+def _paths_from_status(line: str) -> str | None:
+    if len(line) < 4:
+        return None
+    path = line[3:]
+    if " -> " in path:
+        path = path.split(" -> ", 1)[1]
+    return path or None
+
+
+def changed_files(root: Path, base: str | None = None) -> list[str]:
+    """Return repo-relative paths changed on this branch vs *base*, plus uncommitted files.
+
+    *base* defaults to ``origin/main`` when that ref exists, otherwise ``HEAD~1``.
+    """
+    root = root.resolve()
+    if not _is_git_repo(root):
+        raise RepoError("not a git repository")
+    resolved = _resolve_changed_base(root, base)
+    try:
+        diff = _git(root, ["diff", "--name-only", f"{resolved}...HEAD"])
+    except subprocess.TimeoutExpired as exc:
+        raise RepoError("git timed out while listing changed files") from exc
+    if diff.returncode != 0:
+        detail = (diff.stderr or diff.stdout).strip() or "git diff failed"
+        raise RepoError(detail)
+    try:
+        status = _git(root, ["status", "--porcelain", "-uall"])
+    except subprocess.TimeoutExpired as exc:
+        raise RepoError("git timed out while listing uncommitted files") from exc
+    if status.returncode != 0:
+        detail = (status.stderr or status.stdout).strip() or "git status failed"
+        raise RepoError(detail)
+
+    paths: list[str] = []
+    seen: set[str] = set()
+    for raw in [*diff.stdout.splitlines(), *(_paths_from_status(line) or "" for line in status.stdout.splitlines())]:
+        path = raw.strip()
+        if path and path not in seen:
+            seen.add(path)
+            paths.append(path)
+    return paths

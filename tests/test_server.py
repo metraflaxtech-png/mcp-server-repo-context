@@ -34,7 +34,7 @@ def test_notification_gets_no_reply(root):
 
 def test_tools_list_has_valid_schemas(root):
     tools = rpc(root, "tools/list")["result"]["tools"]
-    assert {t["name"] for t in tools} == {"repo_tree", "pack_repo", "read_file", "search_code", "estimate_tokens"}
+    assert {t["name"] for t in tools} == {"repo_tree", "pack_repo", "read_file", "search_code", "estimate_tokens", "changed_files"}
     for t in TOOLS:
         assert t["description"] and t["inputSchema"]["type"] == "object"
 
@@ -85,3 +85,36 @@ def test_real_subprocess_stdio_roundtrip(root):
     out = [json.loads(x) for x in proc.stdout.splitlines()]
     assert [o["id"] for o in out] == [1, 2]
     assert "app.py" in out[1]["result"]["content"][0]["text"]
+
+
+def _init_git(root: Path) -> None:
+    subprocess.run(["git", "init"], cwd=root, check=True, capture_output=True, text=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True, capture_output=True)
+    subprocess.run(["git", "config", "commit.gpgsign", "false"], cwd=root, check=True, capture_output=True)
+
+
+def test_changed_files_lists_commits_and_uncommitted(tmp_path: Path):
+    _init_git(tmp_path)
+    (tmp_path / "README.md").write_text("# one\n")
+    subprocess.run(["git", "add", "README.md"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "first"], cwd=tmp_path, check=True, capture_output=True)
+    (tmp_path / "app.py").write_text("print(1)\n")
+    subprocess.run(["git", "add", "app.py"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "second"], cwd=tmp_path, check=True, capture_output=True)
+    (tmp_path / "dirty.txt").write_text("unstaged\n")
+
+    listed = rpc(tmp_path, "tools/call", {"name": "changed_files", "arguments": {}})["result"]["content"][0]["text"]
+    assert "app.py" in listed.splitlines()
+    assert "dirty.txt" in listed.splitlines()
+    assert "README.md" not in listed.splitlines()
+
+    vs_head = rpc(tmp_path, "tools/call", {"name": "changed_files", "arguments": {"base": "HEAD"}})["result"]["content"][0]["text"]
+    assert vs_head.splitlines() == ["dirty.txt"]
+
+
+def test_changed_files_errors_outside_a_git_repo(tmp_path: Path):
+    (tmp_path / "README.md").write_text("# not a repo\n")
+    r = rpc(tmp_path, "tools/call", {"name": "changed_files", "arguments": {}})
+    assert r["result"]["isError"] is True
+    assert "not a git repository" in r["result"]["content"][0]["text"]

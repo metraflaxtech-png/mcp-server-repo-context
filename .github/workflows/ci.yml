@@ -29,4 +29,4 @@ jobs:
           printf '%s\n' \
             '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' \
             '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
-            | mcp-server-repo-context serve --root . | python -c "import sys,json; rows=[json.loads(l) for l in sys.stdin]; assert len(rows)==2 and len(rows[1]['result']['tools'])==5; print('ok: 5 tools')"
+            | mcp-server-repo-context serve --root . | python -c "import sys,json; rows=[json.loads(l) for l in sys.stdin]; assert len(rows)==2 and len(rows[1]['result']['tools'])==6; print('ok: 6 tools')"

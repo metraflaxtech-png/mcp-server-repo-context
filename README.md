@@ -56,6 +56,7 @@ mcp-server-repo-context pack --budget 8000 --format json > context.json
 | `read_file` | One file by repo-relative path, optional line range, with line numbers |
 | `search_code` | Case-insensitive text or regex search returning `path:line: text` |
 | `estimate_tokens` | Estimated token cost of a file or directory before you load it |
+| `changed_files` | Files changed on this branch vs `base` (default `origin/main`, or `HEAD~1` if that ref is missing), plus uncommitted and untracked files |
 
 `include` / `exclude` glob lists (for example `["*.py"]`) work on `repo_tree`, `pack_repo`, `search_code`, and `estimate_tokens`.
 
