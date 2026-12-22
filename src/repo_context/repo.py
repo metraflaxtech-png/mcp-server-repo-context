@@ -112,8 +112,9 @@ def is_binary(path: Path) -> bool:
         return True
 
 
-def iter_files(root: Path, include: list[str] | None = None, exclude: list[str] | None = None, subpath: str = ""):
-    """Yield repo-relative POSIX paths of text files, sorted, honoring .gitignore and default ignores."""
+def iter_files(root: Path, include: list[str] | None = None, exclude: list[str] | None = None, subpath: str = "",
+               *, file_sizes: dict[str, int] | None = None):
+    """List sorted text paths, optionally collecting their already-checked byte sizes."""
     root = root.resolve()
     start = resolve_inside(root, subpath) if subpath else root
     if not start.exists():
@@ -142,17 +143,20 @@ def iter_files(root: Path, include: list[str] | None = None, exclude: list[str] 
             if include and not matches_any(rel, include):
                 continue
             try:
-                if full.stat().st_size > MAX_FILE_BYTES:
+                size = full.stat().st_size
+                if size > MAX_FILE_BYTES:
                     continue
             except OSError:
                 continue
             if is_binary(full):
                 continue
             results.append(rel)
+            if file_sizes is not None:
+                file_sizes[rel] = size
     return sorted(results)
 
 
-def render_tree(paths: list[str]) -> str:
+def render_tree(paths: list[str], file_sizes: dict[str, int] | None = None) -> str:
     """Render repo-relative paths as an indented directory tree."""
     tree: dict = {}
     for p in paths:
@@ -161,15 +165,20 @@ def render_tree(paths: list[str]) -> str:
             node = node.setdefault(part, {})
     lines: list[str] = []
 
-    def walk(node: dict, prefix: str) -> None:
+    def walk(node: dict, prefix: str, parent: str) -> None:
         items = sorted(node.items(), key=lambda kv: (not kv[1], kv[0]))
         for i, (name, child) in enumerate(items):
             last = i == len(items) - 1
-            lines.append(f"{prefix}{'└── ' if last else '├── '}{name}{'/' if child else ''}")
+            rel = parent + name
+            suffix = "/" if child else ""
+            if not child and file_sizes is not None:
+                size = file_sizes[rel]
+                suffix = f" ({size} B)" if size < 1000 else f" ({size / 1000:.1f} KB)"
+            lines.append(f"{prefix}{'└── ' if last else '├── '}{name}{suffix}")
             if child:
-                walk(child, prefix + ("    " if last else "│   "))
+                walk(child, prefix + ("    " if last else "│   "), rel + "/")
 
-    walk(tree, "")
+    walk(tree, "", "")
     return "\n".join(lines)
 
 

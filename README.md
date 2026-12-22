@@ -51,7 +51,7 @@ mcp-server-repo-context pack --budget 8000 --format json > context.json
 
 | Tool | What it does |
 | --- | --- |
-| `repo_tree` | Directory tree, respecting `.gitignore` and skipping `node_modules`, `.git`, build output, lockfiles, binaries |
+| `repo_tree` | Directory tree, respecting `.gitignore` and skipping `node_modules`, `.git`, build output, lockfiles, binaries. Names only by default; pass `{"sizes": true}` to append sizes to files (e.g. `data.txt (4.2 KB)`, where 1 KB = 1,000 bytes). Directories stay unlabeled |
 | `pack_repo` | Tree plus the most important files in one markdown document that fits `budget_tokens`. README and manifests first, tests last. Optional `pin` paths are packed first, in the order given; missing pins are listed in a note. Files that do not fit are listed, never silently truncated |
 | `read_file` | One file by repo-relative path, optional line range, with line numbers |
 | `search_code` | Case-insensitive text or regex search returning `path:line: text` |
