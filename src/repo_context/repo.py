@@ -19,6 +19,7 @@ DEFAULT_IGNORE_DIRS = {
 }
 DEFAULT_IGNORE_FILES = {".DS_Store", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "Cargo.lock", "uv.lock"}
 MAX_FILE_BYTES = 256 * 1024
+MAX_SEARCH_CONTEXT = 10
 # Higher number = packed earlier when a budget forces choices.
 PRIORITY_NAMES = {
     "readme.md": 100, "agents.md": 100, "claude.md": 100, "pyproject.toml": 80,
@@ -259,8 +260,11 @@ def pack(root: Path, budget: int = 8000, include=None, exclude=None, subpath: st
     return PackResult(text=text, tokens=used, included=included, skipped=skipped)
 
 
-def search(root: Path, query: str, regex: bool = False, include=None, exclude=None, max_results: int = 50) -> list[dict]:
-    """Case-insensitive text (or regex) search returning ``{path, line, text}`` matches."""
+def search(root: Path, query: str, regex: bool = False, include=None, exclude=None,
+           max_results: int = 50, context: int = 0) -> list[dict]:
+    """Return matching lines, optionally with a numbered window around each hit."""
+    if type(context) is not int or not 0 <= context <= MAX_SEARCH_CONTEXT:
+        raise RepoError(f"context must be an integer from 0 to {MAX_SEARCH_CONTEXT}")
     root = root.resolve()
     try:
         pattern = re.compile(query if regex else re.escape(query), re.IGNORECASE)
@@ -268,9 +272,22 @@ def search(root: Path, query: str, regex: bool = False, include=None, exclude=No
         raise RepoError(f"invalid regex: {exc}") from exc
     hits: list[dict] = []
     for rel in iter_files(root, include, exclude):
-        for lineno, line in enumerate(read_text(root / rel).splitlines(), 1):
+        lines = read_text(root / rel).splitlines()
+        for lineno, line in enumerate(lines, 1):
             if pattern.search(line):
-                hits.append({"path": rel, "line": lineno, "text": line.strip()[:200]})
+                hit = {"path": rel, "line": lineno, "text": line.strip()[:200]}
+                if context:
+                    first = max(1, lineno - context)
+                    last = min(len(lines), lineno + context)
+                    # Keep source indentation unless it would clip the original hit preview.
+                    matching_text = line[:200]
+                    if not matching_text.lstrip().startswith(hit["text"]):
+                        matching_text = hit["text"]
+                    hit["context"] = [
+                        (n, matching_text if n == lineno else lines[n - 1][:200])
+                        for n in range(first, last + 1)
+                    ]
+                hits.append(hit)
                 if len(hits) >= max_results:
                     return hits
     return hits

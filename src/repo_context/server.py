@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, IO
 
 from . import __version__
-from .repo import RepoError, changed_files, estimate_tokens, iter_files, pack, read_text, render_tree, resolve_inside, search
+from .repo import MAX_SEARCH_CONTEXT, RepoError, changed_files, estimate_tokens, iter_files, pack, read_text, render_tree, resolve_inside, search
 
 SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 
@@ -42,8 +42,15 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "search_code",
-        "description": "Search the repository for a text or regex query; returns path, line number, and the matching line.",
-        "inputSchema": {"type": "object", "properties": {"query": {"type": "string", "description": "Text to find (case-insensitive)"}, "regex": {"type": "boolean", "description": "Treat query as a regular expression"}, "max_results": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum matches to return (default 50)"}, **_COMMON}, "required": ["query"]},
+        "description": "Search the repository for a text or regex query; returns matching lines with optional surrounding context.",
+        "inputSchema": {"type": "object", "properties": {
+            "query": {"type": "string", "description": "Text to find (case-insensitive)"},
+            "regex": {"type": "boolean", "description": "Treat query as a regular expression"},
+            "max_results": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum matches to return (default 50)"},
+            "context": {"type": "integer", "minimum": 0, "maximum": MAX_SEARCH_CONTEXT, "default": 0,
+                        "description": "Lines to include before and after each match"},
+            **_COMMON,
+        }, "required": ["query"]},
     },
     {
         "name": "estimate_tokens",
@@ -88,9 +95,16 @@ def call_tool(root: Path, name: str, args: dict[str, Any]) -> dict[str, Any]:
             body = "\n".join(f"{n}: {line}" for n, line in enumerate(lines[start - 1:end], start))
             return _text(body or "(empty range)")
         if name == "search_code":
-            hits = search(root, args["query"], bool(args.get("regex", False)), args.get("include"), args.get("exclude"), int(args.get("max_results", 50)))
+            context = args.get("context", 0)
+            hits = search(root, args["query"], bool(args.get("regex", False)), args.get("include"),
+                          args.get("exclude"), int(args.get("max_results", 50)), context=context)
             if not hits:
                 return _text("No matches.")
+            if context:
+                return _text("\n\n".join(
+                    "\n".join(f"{'>' if n == h['line'] else ' '} {h['path']}:{n}: {text}" for n, text in h["context"])
+                    for h in hits
+                ))
             return _text("\n".join(f"{h['path']}:{h['line']}: {h['text']}" for h in hits))
         if name == "estimate_tokens":
             sub = args.get("path", "")

@@ -57,6 +57,65 @@ def test_repo_tree_sizes_requires_a_boolean(root):
     assert result["isError"] and "sizes" in result["content"][0]["text"]
 
 
+def test_search_context_is_discoverable(root):
+    tools = rpc(root, "tools/list")["result"]["tools"]
+    schema = next(tool["inputSchema"] for tool in tools if tool["name"] == "search_code")
+    assert schema["required"] == ["query"]
+    context = schema["properties"]["context"]
+    assert (context["type"], context["default"], context["minimum"], context["maximum"]) == ("integer", 0, 0, 10)
+
+
+@pytest.mark.parametrize("context_args", [{}, {"context": 0}])
+def test_search_without_context_is_unchanged(root, context_args):
+    result = rpc(root, "tools/call", {"name": "search_code", "arguments": {"query": "line2", **context_args}})["result"]
+    assert result == {"isError": False, "content": [{"type": "text", "text": "app.py:2: line2"}]}
+
+
+@pytest.mark.parametrize(("query", "expected"), [
+    ("line1", "> app.py:1: line1\n  app.py:2: line2"),
+    ("line2", "  app.py:1: line1\n> app.py:2: line2\n  app.py:3: line3"),
+    ("line3", "  app.py:2: line2\n> app.py:3: line3"),
+])
+def test_search_with_context_clips_to_file_boundaries(root, query, expected):
+    result = rpc(root, "tools/call", {"name": "search_code", "arguments": {"query": query, "context": 1}})["result"]
+    assert not result["isError"]
+    assert result["content"][0]["text"] == expected
+
+
+def test_search_context_preserves_hit_limit_and_source_indent(root):
+    (root / "app.py").write_text("    before\nHit\n" + "x" * 250 + "\nHIT\n")
+    args = {"query": "^hit$", "regex": True, "context": 1, "max_results": 1}
+    result = rpc(root, "tools/call", {"name": "search_code", "arguments": args})["result"]
+    assert result["content"][0]["text"].splitlines() == [
+        "  app.py:1:     before", "> app.py:2: Hit", "  app.py:3: " + "x" * 200,
+    ]
+
+
+@pytest.mark.parametrize("line", ["    NEEDLE", " " * 8 + "a" * 192 + "NEEDLE"])
+def test_search_context_preserves_existing_hit_preview(root, line):
+    (root / "app.py").write_text("    before\n" + line + "\n    after\n")
+    args = {"query": "NEEDLE"}
+    default = rpc(root, "tools/call", {"name": "search_code", "arguments": args})["result"]
+    contextual = rpc(root, "tools/call", {"name": "search_code", "arguments": {**args, "context": 1}})["result"]
+    preview = default["content"][0]["text"].split(": ", 1)[1]
+    before, matched, after = contextual["content"][0]["text"].splitlines()
+    assert before == "  app.py:1:     before"
+    assert after == "  app.py:3:     after"
+    assert matched.startswith("> app.py:2: ")
+    marked_preview = matched.split(": ", 1)[1]
+    assert len(marked_preview) <= 200
+    assert marked_preview.lstrip() == preview
+    assert "NEEDLE" in marked_preview
+    if len(line) <= 200:
+        assert marked_preview == line
+
+
+@pytest.mark.parametrize("context", [-1, 11, 1.5, True, "1", None])
+def test_search_rejects_invalid_context(root, context):
+    result = rpc(root, "tools/call", {"name": "search_code", "arguments": {"query": "line2", "context": context}})["result"]
+    assert result["isError"] and "context" in result["content"][0]["text"]
+
+
 def test_read_file_line_range(root):
     r = rpc(root, "tools/call", {"name": "read_file", "arguments": {"path": "app.py", "start_line": 2, "end_line": 3}})
     assert r["result"]["content"][0]["text"] == "2: line2\n3: line3"
