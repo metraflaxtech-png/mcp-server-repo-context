@@ -39,6 +39,24 @@ def test_tools_list_has_valid_schemas(root):
         assert t["description"] and t["inputSchema"]["type"] == "object"
 
 
+@pytest.mark.parametrize("arguments", [{}, {"sizes": False}, {"sizes": True}])
+def test_repo_tree_optional_sizes(tmp_path, arguments):
+    (tmp_path / "nested").mkdir()
+    (tmp_path / "nested" / "data.txt").write_bytes(b"x" * 4200)
+    (tmp_path / "data.txt").write_bytes(b"")
+    result = rpc(tmp_path, "tools/call", {"name": "repo_tree", "arguments": arguments})["result"]
+    lines = result["content"][0]["text"].splitlines()
+    if arguments.get("sizes"):
+        assert lines == ["├── nested/", "│   └── data.txt (4.2 KB)", "└── data.txt (0 B)"]
+    else:
+        assert lines == ["├── nested/", "│   └── data.txt", "└── data.txt"]
+
+
+def test_repo_tree_sizes_requires_a_boolean(root):
+    result = rpc(root, "tools/call", {"name": "repo_tree", "arguments": {"sizes": "false"}})["result"]
+    assert result["isError"] and "sizes" in result["content"][0]["text"]
+
+
 def test_read_file_line_range(root):
     r = rpc(root, "tools/call", {"name": "read_file", "arguments": {"path": "app.py", "start_line": 2, "end_line": 3}})
     assert r["result"]["content"][0]["text"] == "2: line2\n3: line3"

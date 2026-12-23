@@ -24,7 +24,11 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "repo_tree",
         "description": "Show the repository directory tree (respects .gitignore). Use first to orient yourself in an unfamiliar codebase.",
-        "inputSchema": {"type": "object", "properties": {"path": {"type": "string", "description": "Sub-directory, default repo root"}, **_COMMON}},
+        "inputSchema": {"type": "object", "properties": {
+            "path": {"type": "string", "description": "Sub-directory, default repo root"},
+            "sizes": {"type": "boolean", "default": False, "description": "Append a human-readable size to file names"},
+            **_COMMON,
+        }},
     },
     {
         "name": "pack_repo",
@@ -62,8 +66,12 @@ def call_tool(root: Path, name: str, args: dict[str, Any]) -> dict[str, Any]:
     """Run one tool. Expected problems come back as ``isError`` results, not protocol errors."""
     try:
         if name == "repo_tree":
-            paths = iter_files(root, args.get("include"), args.get("exclude"), args.get("path", ""))
-            return _text(render_tree(paths) or "(no files)")
+            sizes = args.get("sizes", False)
+            if not isinstance(sizes, bool):
+                raise RepoError("sizes must be a boolean")
+            file_sizes = {} if sizes else None
+            paths = iter_files(root, args.get("include"), args.get("exclude"), args.get("path", ""), file_sizes=file_sizes)
+            return _text(render_tree(paths, file_sizes) or "(no files)")
         if name == "pack_repo":
             result = pack(root, int(args.get("budget_tokens", 8000)), args.get("include"), args.get("exclude"), args.get("path", ""), args.get("pin"))
             note = f"<!-- ~{result.tokens} tokens, {len(result.included)} files included, {len(result.skipped)} skipped -->\n"
