@@ -164,11 +164,62 @@ def test_real_subprocess_stdio_roundtrip(root):
     assert "app.py" in out[1]["result"]["content"][0]["text"]
 
 
+@pytest.mark.parametrize("filename", [".cursorignore", ".ignore"])
+@pytest.mark.parametrize("target", ["cycle", "broken", "inside", "outside"])
+def test_context_ignore_symlink_does_not_break_stdio(root, tmp_path_factory, filename, target):
+    link = root / filename
+    if target == "cycle":
+        destination = link
+    elif target == "broken":
+        destination = root / "missing.ignore"
+    elif target == "inside":
+        destination = root / "rules.ignore"
+        destination.write_text("app.py\n")
+    else:
+        destination = tmp_path_factory.mktemp("outside") / "rules.ignore"
+        destination.write_text("app.py\n")
+    link.symlink_to(destination)
+
+    msgs = [
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+         "params": {"name": "repo_tree", "arguments": {}}},
+        {"jsonrpc": "2.0", "id": 2, "method": "ping"},
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+         "params": {"name": "read_file", "arguments": {"path": "app.py"}}},
+    ]
+    proc = subprocess.run(
+        [sys.executable, "-m", "repo_context", "serve", "--root", str(root)],
+        input="\n".join(json.dumps(m) for m in msgs) + "\n",
+        capture_output=True, text=True, timeout=30, check=True,
+    )
+    out = [json.loads(x) for x in proc.stdout.splitlines()]
+    assert [o["id"] for o in out] == [1, 2, 3]
+    tree = out[0]["result"]
+    if target == "outside":
+        assert tree["isError"] and "escapes the repository root" in tree["content"][0]["text"]
+    else:
+        assert not tree["isError"]
+        assert ("app.py" in tree["content"][0]["text"]) == (target != "inside")
+    assert out[1]["result"] == {}
+    assert out[2]["result"] == {"isError": False, "content": [{"type": "text", "text": "1: line1\n2: line2\n3: line3"}]}
+
+
 def _init_git(root: Path) -> None:
     subprocess.run(["git", "init"], cwd=root, check=True, capture_output=True, text=True)
     subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True, capture_output=True)
     subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True, capture_output=True)
     subprocess.run(["git", "config", "commit.gpgsign", "false"], cwd=root, check=True, capture_output=True)
+
+
+def test_tree_filters_tracked_files_using_root_cursorignore(root):
+    _init_git(root)
+    subprocess.run(["git", "add", "app.py"], cwd=root, check=True)
+    (root / ".cursorignore").write_text("app.py\n")
+
+    tree = rpc(root, "tools/call", {"name": "repo_tree"})["result"]
+    assert not tree["isError"]
+    assert "app.py" not in tree["content"][0]["text"]
+    assert "README.md" in tree["content"][0]["text"]
 
 
 def test_changed_files_lists_commits_and_uncommitted(tmp_path: Path):

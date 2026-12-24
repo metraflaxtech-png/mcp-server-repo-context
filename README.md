@@ -115,8 +115,10 @@ It is read-only, runs locally over stdio, makes no network calls, and rejects an
 **Does it work with other agents?**
 Any client that speaks MCP over stdio should work. It implements `initialize`, `ping`, `tools/list`, and `tools/call` (protocol versions 2025-06-18, 2025-03-26, 2024-11-05).
 
-**Does it respect .gitignore?**
-Yes, for common patterns: names, globs, trailing-slash directories, anchored paths, and negation (`!pattern`) applied in file order.
+**Which ignore files are used when scanning?**
+Tree, packing, search, and directory token estimates use the repository root’s `.gitignore`, plus `.cursorignore` and `.ignore` when present. All three support names, globs, trailing-slash directories, anchored paths, and `!pattern`. Within each file the last matching rule wins. In a scan starting at the repository root, an exclusion from any of the three files keeps a matching path out, even if tracked by Git. For example, put `generated/` in `.cursorignore` to leave tracked build output out of a context pack.
+
+When a scan starts at an explicitly selected subdirectory, the new context ignore files also exclude directories along that path; existing `.gitignore` behavior is unchanged, so selecting a subdirectory inside a directory pruned only by `.gitignore` can still list its contents. These are discovery filters, not access controls. Reading or estimating an explicitly named file and listing Git changes are separate operations.
 
 ## Development
 

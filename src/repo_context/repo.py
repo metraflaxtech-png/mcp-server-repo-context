@@ -56,9 +56,8 @@ def resolve_inside(root: Path, rel: str) -> Path:
     return target
 
 
-def _load_gitignore(root: Path) -> list[tuple[bool, str]]:
-    """Return ``(negated, pattern)`` entries from ``.gitignore``, in file order."""
-    path = root / ".gitignore"
+def _load_ignore_file(path: Path) -> list[tuple[bool, str]]:
+    """Return ``(negated, pattern)`` entries from one ignore file, in order."""
     if not path.is_file():
         return []
     patterns: list[tuple[bool, str]] = []
@@ -73,6 +72,16 @@ def _load_gitignore(root: Path) -> list[tuple[bool, str]]:
         else:
             patterns.append((False, line))
     return patterns
+
+
+def _load_context_ignore(root: Path, name: str) -> list[tuple[bool, str]]:
+    try:
+        path = resolve_inside(root, name)
+    except RuntimeError:
+        # Path.resolve() raises for symlink loops on Python 3.10–3.12.
+        # Like a missing or non-file ignore config, a loop supplies no rules.
+        return []
+    return _load_ignore_file(path)
 
 
 def _pattern_matches(rel: str, is_dir: bool, pat: str) -> bool:
@@ -120,7 +129,24 @@ def iter_files(root: Path, include: list[str] | None = None, exclude: list[str] 
     start = resolve_inside(root, subpath) if subpath else root
     if not start.exists():
         raise RepoError(f"path does not exist: {subpath!r}")
-    patterns = _load_gitignore(root)
+    git_rules = _load_ignore_file(root / ".gitignore")
+    context_rules = [
+        _load_context_ignore(root, name) for name in (".cursorignore", ".ignore")
+    ]
+    rules = [group for group in [git_rules, *context_rules] if group]
+
+    def ignored(rel: str, is_dir: bool) -> bool:
+        return any(_matches_gitignore(rel, is_dir, group) for group in rules)
+
+    # A subpath starts the walk below the usual directory-pruning checks.
+    # Honor context exclusions there too, without changing .gitignore-only behavior.
+    if subpath and any(context_rules):
+        directory = start if start.is_dir() else start.parent
+        while directory != root:
+            rel = directory.relative_to(root).as_posix()
+            if any(_matches_gitignore(rel, True, group) for group in context_rules):
+                return []
+            directory = directory.parent
     results: list[str] = []
     if start.is_file():
         walker = [(start.parent, [], [start.name])]
@@ -132,14 +158,14 @@ def iter_files(root: Path, include: list[str] | None = None, exclude: list[str] 
         dirnames[:] = sorted(
             d for d in dirnames
             if d not in DEFAULT_IGNORE_DIRS
-            and not _matches_gitignore(f"{rel_base}/{d}".lstrip("/"), True, patterns)
+            and not ignored(f"{rel_base}/{d}".lstrip("/"), True)
         )
         for fname in sorted(filenames):
             rel = f"{rel_base}/{fname}".lstrip("/")
             full = base / fname
             if fname in DEFAULT_IGNORE_FILES or full.is_symlink():
                 continue
-            if _matches_gitignore(rel, False, patterns) or matches_any(rel, exclude):
+            if ignored(rel, False) or matches_any(rel, exclude):
                 continue
             if include and not matches_any(rel, include):
                 continue
