@@ -119,6 +119,22 @@ def test_gitignore_negation_that_does_not_match_leaves_ignore_in_place(repo):
     assert "secret.log" not in files
 
 
+@pytest.mark.parametrize("filename", [".cursorignore", ".ignore"])
+def test_extra_ignore_file_uses_existing_pattern_syntax(repo, filename):
+    (repo / filename).write_text("# context only\n*.py\n!app.py\n/tests/\n")
+    (repo / "tests" / "notes.txt").write_text("fixture notes")
+    assert iter_files(repo, include=["*.py"]) == ["src/app.py"]
+    assert iter_files(repo, subpath="tests") == []
+    assert iter_files(repo, subpath="tests/notes.txt") == []
+
+
+def test_ignore_sources_are_additive(repo):
+    (repo / ".cursorignore").write_text("!secret.log\n*.py\n")
+    (repo / ".ignore").write_text("!app.py\n")
+    assert "secret.log" not in iter_files(repo)
+    assert iter_files(repo, include=["*.py"]) == []
+
+
 def test_pack_pin_orders_files_and_reports_missing(repo):
     result = pack(repo, budget=10_000, pin=["src/app.py", "no-such.py", "src/app.py"])
     assert result.included[0] == "src/app.py"
